@@ -66,7 +66,7 @@ export function participantsRouter(pool) {
     const { q,ticket,from,to,page } = parse(filterSchema,req.query);
     if (from && to && from > to) throw new HttpError(422,'The end date must be on or after the start date.');
     const values = [event.id, q || null, ticket || null, from || null, to || null];
-    const where = `FROM registrations r JOIN tickets t ON t.id=r.ticket_id WHERE r.event_id=$1
+    const where = ` FROM registrations r JOIN tickets t ON t.id=r.ticket_id WHERE r.event_id=$1
        AND ($2::text IS NULL OR strpos(lower(r.participant_name),lower($2))>0 OR strpos(r.email,lower($2))>0 OR strpos(r.phone,$2)>0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(r.answers) a WHERE a->>'type' IN ('phone','email') AND strpos(lower(a->>'value'),lower($2))>0))
        AND ($3::uuid IS NULL OR r.ticket_id=$3)

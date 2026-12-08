@@ -24,8 +24,8 @@ export function useData(path) {
   },[path,revision]);
   return {...state,reload:() => refresh(value => value+1)};
 }
-export const formatDate = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium'}).format(new Date(value));
-export const formatTime = value => new Intl.DateTimeFormat('en-IN',{hour:'numeric',minute:'2-digit'}).format(new Date(value));
+export const formatDate = value => !value ? 'To be announced' : new Intl.DateTimeFormat('en-IN',{dateStyle:'medium'}).format(new Date(value));
+export const formatTime = value => !value ? 'To be announced' : new Intl.DateTimeFormat('en-IN',{hour:'numeric',minute:'2-digit'}).format(new Date(value));
 export const statusName = status => ({published:'Published',draft:'Draft',cancelled:'Cancelled'})[status] ?? status;
 export const statusClass = status => status?.toLowerCase() ?? '';
 export function Brand() {

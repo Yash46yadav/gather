@@ -2,7 +2,6 @@
   "name": "event-platform",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
     "test": "node --test tests/*.test.js",
     "dev": "vite",
@@ -10,9 +9,6 @@
     "build": "vite build",
     "seed": "node server/seed.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "type": "module",
   "dependencies": {
     "dotenv": "^18.0.10",
@@ -28,13 +24,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "embedded-postgres": "^19.0.0-beta.20",
+    "smtp-server": "^3.21.9",
     "supertest": "^7.3.2",
-    "typescript": "^7.0.2",
     "vite": "^8.4.2"
   },
-  "private": "true"
+  "private": true
 }

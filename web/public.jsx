@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import { ArrowRight, CalendarDays, Check, ChevronDown, MapPin, Ticket } from 'lucide-react';
-import { choiceTypes, emailSchema, validateAnswers } from '../shared/schema.js';
+import { emailSchema, validateAnswers } from '../shared/schema.js';
 import { Brand,ErrorBox,Field,Loading,api,formatDate,formatTime,useData } from './ui.jsx';
 
 export function Landing({event,children}) {

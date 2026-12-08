@@ -21,7 +21,7 @@ const localValue = date => {
 function DateInput({label,value,onChange}) {
   return <Field label={label}><input type="datetime-local" required value={localValue(value)} onChange={event=>onChange(event.target.value?new Date(event.target.value).toISOString():'')}/></Field>;
 }
-function Details({data,update,upload,org}) {
+function Details({data,update,upload}) {
   return <>
     <div className="form-grid">
       <Field label="Event name *"><input required maxLength={200} autoFocus value={data.title} placeholder="e.g. Design & Build Summit" onChange={e=>update('title',e.target.value)}/></Field>
@@ -134,8 +134,7 @@ function Editor({initial,id,org}) {
       location.href='/events/'+(id || result.id)+'?saved=1';
     } catch (failure) { setError(failure.message);setBusy(false); }
   }
-  const panel = [Details,PageEditor,FormEditor,TicketsEditor][step];
-  const Panel = panel;
+  const Panel = [Details,PageEditor,FormEditor,TicketsEditor][step];
   return <>
     <a className="back-link" href={id?'/events/'+id:'/events'}><ArrowLeft size={16}/> {id?'Event management':'All events'}</a>
     <div className="section-heading editor-heading"><div className="page-heading"><h1>{id?'Edit event':'Create an event'}</h1><p>Build the page, design the form, and set your capacity.</p></div>
