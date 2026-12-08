@@ -1,0 +1,41 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgres://gather:gather_dev@db:5432/gather
+      SMTP_HOST: mail
+      SMTP_PORT: 1025
+      DEMO_SEED: "${DEMO_SEED:-true}"
+      MEDIA_DIR: /app/data/uploads
+    volumes:
+      - uploads:/app/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gather
+      POSTGRES_PASSWORD: gather_dev
+      POSTGRES_DB: gather
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U gather -d gather"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  mail:
+    image: axllent/mailpit:v1.28
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+volumes:
+  postgres:
+  uploads:
