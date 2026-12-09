@@ -8,7 +8,7 @@ import { ManageEvent } from './manage.jsx';
 import { AdminLogin,AdminPanel } from './admin.jsx';
 import { PublicPage,TicketPage } from './public.jsx';
 import './styles.css';
-import './glass.css';
+import './soft-ui.css';
 
 function Auth({signup}) {
   const [data,setData] = useState({name:'',email:'',phone:'',password:'',description:'',logo:''});
