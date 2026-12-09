@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { makePool,migrate } from './db.js';
 import { seed } from './seed.js';
 import { createBrevoSender,startMailer } from './mail.js';
+import { configureAdmin } from './modules/auth.js';
 import { createSupabaseMedia } from './media.js';
 
 if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL before starting Gather.');
@@ -20,6 +21,7 @@ const mediaStorage = SUPABASE_URL ? createSupabaseMedia({
 const send = BREVO_API_KEY ? createBrevoSender({apiKey:BREVO_API_KEY,email:BREVO_FROM_EMAIL}) : undefined;
 const pool = makePool(process.env.DATABASE_URL);
 await migrate(pool);
+await configureAdmin(pool,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD);
 if (process.env.DEMO_SEED === 'true') await seed(pool);
 const stopMail = startMailer(pool,{
   send,
@@ -28,6 +30,7 @@ const stopMail = startMailer(pool,{
 });
 const port = Number(process.env.PORT || 3000);
 const server = createApp(pool,{
+  publicOrigin:process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL,
   mediaStorage,mediaDir:mediaStorage ? undefined : resolve(process.env.MEDIA_DIR || 'data/uploads'),staticDir:resolve('dist'),
   secureCookies:process.env.SECURE_COOKIES === 'true',trustProxy:Number(process.env.TRUST_PROXY || 0)
 }).listen(port,() => console.log(`Gather is listening on port ${port}`));

@@ -19,7 +19,7 @@ export function Dashboard({org,eventsOnly}) {
   const events = data?.events ?? [];
   const upcoming = events.filter(event => +new Date(event.ends_at)>Date.now());
   const past = events.filter(event => +new Date(event.ends_at)<=Date.now());
-  const active = upcoming.filter(event => event.status==='published' && !event.manually_closed);
+  const active = upcoming.filter(event => event.status==='published' && !event.manually_closed && !event.moderated);
   const visible = filter==='Upcoming'?upcoming:filter==='Past'?[...past].reverse():events;
   return <>
     <div className="page-heading">

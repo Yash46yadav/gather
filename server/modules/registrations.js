@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { registrationSchema, validateAnswers } from '../../shared/schema.js';
@@ -7,21 +8,59 @@ import { transaction } from '../db.js';
 import { HttpError, parse } from '../http.js';
 import { requireOrg } from './auth.js';
 import { findEvent, presentEvent, ticketStats } from './events.js';
+import { downloadTicket,ticketPath,ticketReceipt } from './tickets.js';
 
 async function bySlug(db, slug, lock = false) {
-  const { rows: [event] } = await db.query('SELECT * FROM events WHERE slug=$1 AND status <> \'draft\'' + (lock ? ' FOR UPDATE' : ''),[slug]);
+  const { rows: [event] } = await db.query(
+    `SELECT e.* FROM events e JOIN organizations o ON o.id=e.org_id
+      WHERE e.slug=$1 AND e.status<>'draft' AND NOT e.moderated AND o.active` + (lock ? ' FOR UPDATE OF e' : ''),[slug]);
   if (!event) throw new HttpError(404,'This event page is unavailable.');
   return event;
 }
-export function publicRouter(pool) {
+const attachments = multer({storage:multer.memoryStorage(),limits:{fileSize:2*1024*1024,files:3,fields:1,fieldSize:512*1024,parts:5}}).any();
+function readFiles(items) {
+  const files = new Map();
+  for (const item of items) {
+    const id = item.fieldname;
+    if (!z.uuid().safeParse(id).success || files.has(id)) throw new HttpError(422,'Invalid or duplicate file field.');
+    const start = item.buffer.subarray(0,8).toString('hex');
+    const type = start.startsWith('255044462d') ? 'application/pdf'
+      : start === '89504e470d0a1a0a' ? 'image/png' : start.startsWith('ffd8ff') ? 'image/jpeg' : null;
+    if (!type) throw new HttpError(422,'Use a PDF, PNG, or JPEG attachment.',{[id]:'Unsupported attachment type.'});
+    files.set(id,{name:item.originalname.replace(/[\x00-\x1f\x7f]/g,'').slice(0,160) || 'Attachment',type,bytes:item.buffer});
+  }
+  return files;
+}
+export function publicRouter(pool,publicOrigin) {
   const router = Router();
   const limiter = rateLimit({windowMs:60000,limit:30,message:{message:'Too many submissions. Wait a minute and try again.'}});
   router.get('/:slug',async (req,res) => {
     const event = await bySlug(pool,req.params.slug);
     res.json(presentEvent(event,await ticketStats(pool,event.id)));
   });
-  router.post('/:slug/register',limiter,async (req,res) => {
-    const { email,ticketId,answers } = parse(registrationSchema,req.body);
+  router.get('/:slug/tickets/:id',async (req,res) => res.json(await ticketReceipt(pool,req.params.slug,req.params.id)));
+  router.get('/:slug/tickets/:id/download',async (req,res) => {
+    const ticket = await ticketReceipt(pool,req.params.slug,req.params.id);
+    const origin = publicOrigin || `${req.protocol}://${req.get('host')}`;
+    await downloadTicket(res,ticket,new URL(ticketPath(req.params.slug,ticket.id),origin).href);
+  });
+  const reportLimiter = rateLimit({windowMs:60000,limit:5,message:{message:'Too many reports. Try again in a minute.'}});
+  router.post('/:slug/report',reportLimiter,async (req,res) => {
+    const {reason} = parse(z.object({reason:z.string().trim().min(10).max(1000)}),req.body);
+    await transaction(pool,async db => {
+      const event = await bySlug(db,req.params.slug,true);
+      await db.query('INSERT INTO event_reports (id,event_id,reason) VALUES ($1,$2,$3)',[randomUUID(),event.id,reason]);
+    });
+    res.sendStatus(204);
+  });
+  router.post('/:slug/register',limiter,attachments,async (req,res) => {
+    let submitted = req.body;
+    if (req.is('multipart/form-data')) {
+      try { submitted = JSON.parse(req.body?.payload); }
+      catch { throw new HttpError(422,'Invalid registration data.'); }
+    }
+    const { email,ticketId,answers } = parse(registrationSchema,submitted);
+    const files = readFiles(req.files || []);
     const receipt = await transaction(pool,async db => {
       const event = await bySlug(db,req.params.slug,true);
       const tickets = await ticketStats(db,event.id);
@@ -32,15 +71,20 @@ export function publicRouter(pool) {
       if (publicEvent.reason) throw new HttpError(409,publicEvent.reason);
       const ticket = tickets.find(item => item.id === ticketId);
       if (!ticket?.remaining) throw new HttpError(409,'That ticket category is unavailable. Reload to see current availability.');
-      const { details,snapshots } = validateAnswers(event.config.fields,answers);
+      const { details,snapshots } = validateAnswers(event.config.fields,answers,files);
       if (Object.keys(details).length) throw new HttpError(422,'Check your registration answers.',details);
       const name = snapshots.find(answer => answer.type === 'short text' && /(^|\s)name$/i.test(answer.label))?.value ?? '';
       const phone = snapshots.find(answer => answer.type === 'phone')?.value ?? '';
       const id = randomUUID();
       await db.query('INSERT INTO registrations (id,event_id,ticket_id,email,participant_name,phone,answers) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [id,event.id,ticket.id,email,name,phone,JSON.stringify(snapshots)]);
+      for (const [fieldId,file] of files) {
+        await db.query('INSERT INTO registration_files (registration_id,field_id,filename,mime_type,contents) VALUES ($1,$2,$3,$4,$5)',
+          [id,fieldId,file.name,file.type,file.bytes]);
+      }
+      const ticketLink = publicOrigin ? '\nTicket: '+new URL(ticketPath(event.slug,id),publicOrigin).href : '';
       await db.query('INSERT INTO email_outbox (registration_id,recipient,subject,body) VALUES ($1,$2,$3,$4)',
-        [id,email,`Registration confirmed • ${event.title}`,`You're registered for ${event.title}.\nTicket: ${ticket.name}\nRegistration ID: ${id}\nStarts: ${new Date(event.starts_at).toISOString()} (UTC)\nVenue: ${event.config.venue}`]);
+        [id,email,`Registration confirmed • ${event.title}`,`You're registered for ${event.title}.\nTicket: ${ticket.name}\nRegistration ID: ${id}\nStarts: ${new Date(event.starts_at).toISOString()} (UTC)\nVenue: ${event.config.venue}${ticketLink}`]);
       return { id,title:event.title,ticket:ticket.name,email };
     });
     res.status(201).json(receipt);
@@ -61,6 +105,15 @@ const csvCell = value => {
 export function participantsRouter(pool) {
   const router = Router();
   router.use(requireOrg(pool));
+  router.get('/:id/participants/:registrationId/files/:fieldId',async (req,res) => {
+    const event = await findEvent(pool,req.params.id,req.org.id);
+    const registrationId = parse(z.uuid(),req.params.registrationId);
+    const fieldId = parse(z.uuid(),req.params.fieldId);
+    const {rows:[file]} = await pool.query(`SELECT f.filename,f.mime_type,f.contents FROM registration_files f
+      JOIN registrations r ON r.id=f.registration_id WHERE r.id=$1 AND f.field_id=$2 AND r.event_id=$3`,[registrationId,fieldId,event.id]);
+    if (!file) throw new HttpError(404,'Attachment not found.');
+    res.attachment(file.filename).type(file.mime_type).send(file.contents);
+  });
   router.get('/:id/participants', async (req,res) => {
     const event = await findEvent(pool,req.params.id,req.org.id);
     const { q,ticket,from,to,page } = parse(filterSchema,req.query);

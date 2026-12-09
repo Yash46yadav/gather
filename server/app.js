@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
 import { rateLimit } from 'express-rate-limit';
+import { adminRouter } from './modules/admin.js';
 import { authRouter, requireOrg } from './modules/auth.js';
 import { eventsRouter } from './modules/events.js';
 import { participantsRouter, publicRouter } from './modules/registrations.js';
@@ -17,7 +18,7 @@ function imageExtension(bytes) {
   if (bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP') return 'webp';
   throw new HttpError(422,'Upload a PNG, JPEG, GIF, or WebP image.');
 }
-export function createApp(pool,{ mediaDir, mediaStorage, secureCookies = false, trustProxy = 0, staticDir } = {}) {
+export function createApp(pool,{ mediaDir, mediaStorage, publicOrigin, secureCookies = false, trustProxy = 0, staticDir } = {}) {
   const app = express();
   if (trustProxy) app.set('trust proxy', trustProxy);
   app.use(helmet({ contentSecurityPolicy: { directives: { 'upgrade-insecure-requests': secureCookies ? [] : null } } }));
@@ -38,7 +39,8 @@ export function createApp(pool,{ mediaDir, mediaStorage, secureCookies = false, 
   app.use('/api/auth',authRouter(pool,secureCookies));
   app.use('/api/events',eventsRouter(pool));
   app.use('/api/events',participantsRouter(pool));
-  app.use('/api/public/events',publicRouter(pool));
+  app.use('/api/admin',adminRouter(pool));
+  app.use('/api/public/events',publicRouter(pool,publicOrigin));
   if (mediaDir || mediaStorage) {
     const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:3*1024*1024,files:1,fields:0}});
     const limit = rateLimit({windowMs:60*60*1000,limit:30,message:{message:'Upload limit reached. Try again later.'}});
@@ -62,7 +64,7 @@ export function createApp(pool,{ mediaDir, mediaStorage, secureCookies = false, 
   }
   app.use((error,req,res,next) => {
     if (res.headersSent) return next(error);
-    const status = error.code === 'LIMIT_FILE_SIZE' ? 413
+    const status = ['LIMIT_FILE_SIZE','LIMIT_FIELD_VALUE'].includes(error.code) ? 413
       : error instanceof multer.MulterError ? 422
       : error instanceof HttpError || error.status === 400 || error.status === 413 ? error.status : 500;
     if (status === 500) console.error(error);

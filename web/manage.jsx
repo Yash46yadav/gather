@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, ChevronLeft, ChevronRight, CircleStop, Download, Edit3, Link2, Search, Ticket, Users } from 'lucide-react';
+import { RegistrationTrend } from './registration-trend.jsx';
 import { api,Dialog,Empty,ErrorBox,Field,formatDate,formatTime,Loading,statusClass,statusName,useData } from './ui.jsx';
 
 const confirmActions = {delete:'Delete this event?',cancel:'Cancel this event?',unpublish:'Unpublish this event?'};
@@ -38,7 +39,9 @@ function Participants({event}) {
     </tbody></table></div><div className="pagination"><span>{data.total} participant{data.total===1?'':'s'}</span><button className="icon-btn" disabled={page<=1} onClick={()=>setPage(page-1)} aria-label="Previous page"><ChevronLeft size={18}/></button><span>Page {page}</span><button className="icon-btn" disabled={page*20>=data.total} onClick={()=>setPage(page+1)} aria-label="Next page"><ChevronRight size={18}/></button></div></>:
       <Empty title="No participants found" description="New registrations will appear here. Adjust your filters to broaden the results."/>)}
     {participant && <Dialog title="Participant details" onClose={()=>setParticipant(null)}><dl className="answers">
-      {[['Registration ID',participant.id],['Email',participant.email],['Ticket',participant.ticket],['Registered',formatDate(participant.created_at)+' '+formatTime(participant.created_at)],...participant.answers.map(answer=>[answer.label,Array.isArray(answer.value)?answer.value.join(', '):answer.value])].map(([label,value],index)=><div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}
+      {[['Registration ID',participant.id],['Email',participant.email],['Ticket',participant.ticket],['Registered',formatDate(participant.created_at)+' '+formatTime(participant.created_at)],...participant.answers.map(answer=>[answer.label,answer.type==='file upload'
+        ? <a className="text-button" href={`/api/events/${event.id}/participants/${participant.id}/files/${answer.id}`}><Download size={15}/> {answer.value}</a>
+        : Array.isArray(answer.value)?answer.value.join(', '):answer.value])].map(([label,value],index)=><div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl></Dialog>}
   </section>;
 }
@@ -73,7 +76,7 @@ export function ManageEvent({id}) {
     try {await navigator.clipboard.writeText(new URL(publicPath,location.origin).href);setCopied(true);}
     catch {setFailure('Could not copy. Open the public page and copy its address.');}
   }
-  const live = event.status!=='draft';
+  const live = event.status!=='draft' && !event.moderated;
   return <>
     <a className="back-link" href="/events"><ArrowLeft size={16}/> All events</a>
     <div className="section-heading manage-heading"><div className="page-heading"><span className={'badge '+statusClass(event.status)}>{statusName(event.status)}</span>
@@ -81,11 +84,11 @@ export function ManageEvent({id}) {
     {message && <div className="success-note" role="status"><Check size={17}/>{message}</div>}
     <ErrorBox message={failure}/>
     <div className="publish-panel">
-      <div><strong>{live?'Public event link':'Publish your event'}</strong><p>{live?(event.reason || 'Registration is open.'):'Publish when you’re ready to share the landing page.'}</p>
+      <div><strong>{event.moderated?'Event taken down':live?'Public event link':'Publish your event'}</strong><p>{event.moderated?'Contact the platform administrator to restore public access.':live?(event.reason || 'Registration is open.'):'Publish when you’re ready to share the landing page.'}</p>
       {live && <a href={publicPath} target="_blank" rel="noreferrer">{publicPath} <ArrowUpRight size={15}/></a>}</div>
       <div className="inline">
         {live && <button className="button copy-button" onClick={copy}>{copied?<Check size={17}/>:<Link2 size={17}/>} {copied?'Copied':'Copy link'}</button>}
-        {event.status==='draft' && <button className="button primary" disabled={busy||loading} onClick={()=>run('publish')}>{busy?'Publishing…':'Publish event'}</button>}
+        {event.status==='draft' && !event.moderated && <button className="button primary" disabled={busy||loading} onClick={()=>run('publish')}>{busy?'Publishing…':'Publish event'}</button>}
         {event.status==='published' && <button className="button" disabled={busy||loading} onClick={()=>setAction('unpublish')}>Unpublish</button>}
       </div>
     </div>
@@ -94,6 +97,7 @@ export function ManageEvent({id}) {
       <div className="stat"><span className="stat-icon"><Ticket size={20}/></span><span>Seats remaining</span><strong>{event.remaining}</strong></div>
     </div>
     <section className="capacity-section"><div className="section-heading"><h2>Ticket capacity</h2></div><div className="ticket-stats">{event.tickets.map(ticket=><div key={ticket.id}><div><strong>{ticket.name}</strong><span>{ticket.registered} / {ticket.quantity} registered · {ticket.remaining} left</span></div><progress aria-label={ticket.name+' seats filled'} value={ticket.registered} max={ticket.quantity}/></div>)}</div></section>
+    {event.trend?.length>0 && <RegistrationTrend days={event.trend}/>}
     <Participants event={event}/>
     <section className="action-panel"><h2>Event actions</h2><div className="inline">
       {event.status!=='cancelled' && <><button className="button" disabled={busy||loading} onClick={()=>run(event.manuallyClosed?'reopen':'close')}><CircleStop size={17}/>{event.manuallyClosed?'Reopen registration':'Close registration'}</button>

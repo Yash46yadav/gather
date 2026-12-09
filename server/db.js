@@ -17,7 +17,7 @@ export async function transaction(pool, work) {
   }
 }
 export async function migrate(pool) {
-  const files = ['001-initial.sql','002-restrict-data-api.sql'];
+  const files = ['001-initial.sql','002-restrict-data-api.sql','003-bonus-features.sql'];
   await transaction(pool, async client => {
     await client.query('SELECT pg_advisory_xact_lock(61012026)');
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY)');

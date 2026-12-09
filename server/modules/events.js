@@ -30,7 +30,7 @@ export function presentEvent(event,tickets,includePrivate = false) {
     : now < +new Date(opens_at) ? 'Registration has not opened yet.'
     : now >= +new Date(closes_at) ? 'Registration has ended.'
     : !remaining ? 'This event is sold out.' : '';
-  return { ...config, ...(includePrivate ? { id, capacity, registered } : {}), title,slug,status, remaining, reason,
+  return { ...config, ...(includePrivate ? { id, capacity, registered, moderated:event.moderated } : {}), title,slug,status, remaining, reason,
     manuallyClosed: manually_closed, startsAt: starts_at,endsAt: ends_at,opensAt: opens_at,closesAt: closes_at,
     tickets: includePrivate ? tickets : tickets.map(({id,name,remaining}) => ({id,name,remaining})) };
 }
@@ -67,7 +67,7 @@ export function eventsRouter(pool) {
   router.use(requireOrg(pool));
   router.get('/',async (req,res) => {
     const { rows: events } = await pool.query(
-      `SELECT e.id,e.slug,e.title,e.status,e.starts_at,e.ends_at,e.manually_closed,
+      `SELECT e.id,e.slug,e.title,e.status,e.moderated,e.starts_at,e.ends_at,e.manually_closed,
               e.config->>'category' AS category,e.config->>'banner' AS banner,
               (SELECT count(*)::int FROM registrations r WHERE r.event_id=e.id) AS registered
        FROM events e WHERE e.org_id=$1 ORDER BY starts_at ASC`,[req.org.id]);
@@ -83,7 +83,16 @@ export function eventsRouter(pool) {
   });
   router.get('/:id',async (req,res) => {
     const event = await findEvent(pool,req.params.id,req.org.id);
-    res.json(presentEvent(event,await ticketStats(pool,event.id),true));
+    const [tickets,{rows:trend}] = await Promise.all([
+      ticketStats(pool,event.id),
+      pool.query(`WITH days AS (
+        SELECT generate_series((now() AT TIME ZONE 'UTC')::date-13,(now() AT TIME ZONE 'UTC')::date,'1 day')::date AS day
+      ), counts AS (
+        SELECT (created_at AT TIME ZONE 'UTC')::date AS day,count(*)::int AS count FROM registrations
+         WHERE event_id=$1 AND created_at>=((now() AT TIME ZONE 'UTC')::date-13)::timestamp AT TIME ZONE 'UTC' GROUP BY 1
+      ) SELECT days.day::text AS day,coalesce(counts.count,0) AS count FROM days LEFT JOIN counts USING (day) ORDER BY days.day`,[event.id])
+    ]);
+    res.json({...presentEvent(event,tickets,true),trend});
   });
   router.put('/:id',async (req,res) => {
     const data = parse(eventSchema,req.body);

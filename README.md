@@ -45,7 +45,7 @@ npm run build
 npm test
 ```
 
-The integration suite uses a disposable embedded PostgreSQL cluster and a socket-backed test SMTP server. For an environment where embedded PostgreSQL cannot run, set `TEST_DATABASE_URL` to an empty disposable PostgreSQL database whose name ends in `_test` before running the tests. PostgreSQL tests cover organization isolation, public visibility, capacity races, duplicate registrations, registration windows, validation, retained answer labels, CSV safety, and SMTP delivery.
+The integration suite uses a disposable embedded PostgreSQL cluster and a socket-backed test SMTP server. For an environment where embedded PostgreSQL cannot run, set `TEST_DATABASE_URL` to an empty disposable PostgreSQL database whose name ends in `_test` before running the tests. PostgreSQL tests cover organization isolation, public visibility, capacity races, duplicate registrations, registration windows, validation, retained answer labels, CSV safety, SMTP delivery, platform admin access, event moderation, private registration attachment downloads, QR ticket generation, and registration trends.
 
 ## Reviewer walkthrough
 
@@ -103,8 +103,13 @@ All routes begin with `/api`. Write requests include `X-Gather-Request: 1`. Orga
 | `GET /events/:id`, `PUT /events/:id`, `DELETE /events/:id` | Read, update, or delete an owned event. |
 | `PATCH /events/:id/status` | Accepts `{ "action": "publish" }` or `unpublish`, `close`, `reopen`, `cancel`. |
 | `GET /events/:id/participants` | List participant details. Query with `q`, `ticket`, `from`, `to`, and `page`. Add `format=csv` for a filtered export. |
+| `POST /auth/admin/login` | Establish a session for a configured platform administrator. |
+| `GET /admin` and `PATCH /admin/…` | Review organizations, events, and reports. Suspend organizations, take down or restore events, and dismiss reports. |
+| `POST /public/events/:slug/report` | Submit a reason for platform review. |
+| `GET /public/events/:slug/tickets/:id` | Verify a ticket without exposing attendee information. Add `/download` for the QR ticket PDF. |
+| `GET /events/:id/participants/:registrationId/files/:fieldId` | Download a submitted file using an organizer session. |
 | `GET /public/events/:slug` | Fetch public event content and seat availability. |
-| `POST /public/events/:slug/register` | Accepts `email`, `ticketId`, and an `answers` object keyed by field UUID. Returns a registration ID. |
+| `POST /public/events/:slug/register` | Accepts `email`, `ticketId`, and an `answers` object keyed by field UUID. Returns a registration ID. Send multipart with JSON in `payload` and each file keyed by its field UUID when attaching files. |
 | `POST /media` | Upload a multipart `image` up to 3 MB. Signup logos use `?purpose=signup`. |
 
 The API uses `401` for missing sessions, `404` for unavailable or foreign events, `409` for event-state conflicts or duplicate registrations, `422` for validation errors, and `429` for rate limits.
@@ -120,6 +125,16 @@ The API uses `401` for missing sessions, `404` for unavailable or foreign events
 
 ## Scope and hosting
 
-Core flows include organizer auth and dashboard, event creation, the landing page builder, all nine field types, tickets and capacity, publishing, confirmation email, participant details, filtering, CSV export, and event management. The landing page uses one customizable template. Admin panel, QR tickets, drag-and-drop, extra templates, charts, payments, and participant file uploads are outside this submission.
+Core flows include organizer auth and dashboard, event creation, the landing page builder, all nine field types, tickets and capacity, publishing, confirmation email, participant details, filtering, CSV export, and event management. Bonus features include platform administration, event reporting and moderation, downloadable QR tickets, drag-and-drop section ordering, three customizable landing-page templates, a 14-day registration chart, and participant upload fields. Payments are outside the project scope.
+
+### Test the bonus features
+
+1. In the event editor, choose **Classic**, **Spotlight**, or **Editorial**. Add two sections and reorder their drag handles. The up and down buttons are available for keyboard and touch use.
+2. Add a **file upload** field in the registration form. Each event may request up to three PDF, PNG, or JPEG files, up to 2 MB each. Files are stored with the booking inside the same transaction. The organizer can download them from participant details, and the CSV includes their filenames.
+3. Register as a visitor and click **Download QR ticket**. Scan the PDF's QR code or open the verification link to check the ticket. The verification page exposes the event, ticket category, and registration ID. It never exposes participant contact information or answers.
+4. Open the event management screen to see its **Registrations over time** chart. Counts are grouped by UTC date for the past 14 days.
+5. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (14–128 characters) and restart. Use an email separate from your organizer account. Open `/admin/login`. Submit a report from a public event page, review it as admin, and take down or restore the event. The panel can also suspend or reactivate an organizer. Keep admin credentials private.
+
+QR tickets become unavailable when their event is unpublished or taken down. Cancelling an event marks its tickets cancelled. QR verification confirms a registration record and does not implement single-use check-in. Participant attachments count toward PostgreSQL storage. Existing events use **Classic** until an organizer chooses another template.
 
 For a free public demo, follow the [Render, Supabase, and Brevo deployment guide](docs/DEPLOYMENT.md). The Docker Compose setup is a reviewer environment and binds services to loopback. For a hosted instance, use HTTPS, set `SECURE_COOKIES=true`, set `TRUST_PROXY` to the number of trusted proxy hops, supply a private `DATABASE_URL` and SMTP credentials, use a persistent `MEDIA_DIR`, and disable demo seeding. The Blueprint sets HTTPS cookie behavior and supports Supabase Storage and Brevo through server-side environment variables. Do not expose Mailpit to the internet. An SMTP sender needs a verified domain with your provider. Media uploads use file signatures and size limits, and the signup upload route is rate-limited. Media URLs are public if known. The demo uses per-process rate limits and an in-memory CSV export, suited to a single instance and moderate participant lists.

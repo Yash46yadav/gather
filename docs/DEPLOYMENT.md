@@ -63,6 +63,16 @@ The website URL uses Render's free subdomain. Sender authentication is a separat
 
 Render Free can take about a minute to wake after 15 minutes of inactivity. Supabase can pause an inactive Free project after roughly a week. Check the live URL before sending it to reviewers. The hosted source keeps local SMTP support, so running the original Docker Compose setup still gives you a working test inbox at `http://localhost:8025`.
 
+## Enable the platform admin on Render
+
+Add `ADMIN_EMAIL` and `ADMIN_PASSWORD` in Render's **Environment** settings, then deploy. The password must be 14–128 characters and the email must differ from any organizer's email. Open `/admin/login` after the service starts. The app creates the admin account on startup. You can rotate its password by changing the environment value and redeploying. Leave the credentials in your hosting environment.
+
+On Render, Gather uses `RENDER_EXTERNAL_URL` for ticket links in email. You can set `PUBLIC_ORIGIN` explicitly if you use a custom domain. The new migration runs at startup and preserves existing organizers, events, and registrations.
+
+### Supabase TLS certificate
+
+If the pooler connection fails with `SELF_SIGNED_CERT_IN_CHAIN`, download the project's CA certificate from Supabase Database Settings. In Render, add it as a Secret File named `supabase-ca.crt`. In `DATABASE_URL`, use `sslmode=verify-full&sslrootcert=/etc/secrets/supabase-ca.crt` as the query string. Save and redeploy.
+
 ## Provider references
 
 - [Render Blueprint reference](https://render.com/docs/blueprint-spec) and [free service limits](https://render.com/docs/free)

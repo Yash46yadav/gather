@@ -1,6 +1,6 @@
-import React,{useState} from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, Monitor, Plus, Smartphone, Trash2 } from 'lucide-react';
-import { eventSchema, fieldTypes, choiceTypes, fonts, sectionTypes } from '../shared/schema.js';
+import React,{useRef,useState} from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, GripVertical, Monitor, Plus, Smartphone, Trash2 } from 'lucide-react';
+import { eventSchema, fieldTypes, choiceTypes, fonts, sectionTypes, templates } from '../shared/schema.js';
 import { newEvent } from '../shared/sample.js';
 import { Landing,Registration } from './public.jsx';
 import { api,Dialog,ErrorBox,Field,ImageInput,Loading,useData } from './ui.jsx';
@@ -41,11 +41,28 @@ function Details({data,update,upload}) {
 }
 function PageEditor({data,update,upload}) {
   const [nextType,setNextType] = useState(sectionTypes[0]);
+  const dragSource = useRef(null);
+  const [dropTarget,setDropTarget] = useState(null);
   const {page} = data;
   const pageUpdate = (key,value) => update('page',{...page,[key]:value});
   const changeSection = (index,key,value) => pageUpdate('sections',page.sections.map((section,i)=>i===index?{...section,[key]:value}:section));
+  function dropSection(event,target) {
+    const dragged=dragSource.current;
+    if (!dragged) return;
+    event.preventDefault();
+    const from=page.sections.findIndex(section=>section.id===dragged);
+    const to=page.sections.findIndex(section=>section.id===target);
+    if (from>=0 && to>=0 && from!==to) {
+      const ordered=[...page.sections];
+      ordered.splice(to,0,ordered.splice(from,1)[0]);
+      pageUpdate('sections',ordered);
+    }
+    dragSource.current=null;
+    setDropTarget(null);
+  }
   return <>
     <div className="form-grid">
+      <Field label="Landing page template"><select value={page.template || 'Classic'} onChange={e=>pageUpdate('template',e.target.value)}>{templates.map(template=><option key={template}>{template}</option>)}</select></Field>
       <Field label="Page heading"><input maxLength={200} value={page.heading} placeholder={data.title || 'Defaults to the event name'} onChange={e=>pageUpdate('heading',e.target.value)}/></Field>
       <Field label="Font"><select value={page.font} onChange={e=>pageUpdate('font',e.target.value)}>{fonts.map(font=><option key={font}>{font}</option>)}</select></Field>
       <Field label="Accent color"><input type="color" value={page.color} onChange={e=>pageUpdate('color',e.target.value)}/></Field>
@@ -55,9 +72,14 @@ function PageEditor({data,update,upload}) {
     </div>
     <div className="section-heading"><h3>Page sections</h3></div>
     {!page.sections.length && <p className="help">Add sections to give visitors more context about your event.</p>}
-    <div className="builder-items">{page.sections.map((section,index)=><details className="builder-item" key={section.id} open>
+    <div className="builder-items">{page.sections.map((section,index)=><details className={'builder-item'+(dropTarget===section.id?' drop-target':'')} key={section.id} open
+      onDragOver={e=>{if(dragSource.current){e.preventDefault();e.dataTransfer.dropEffect='move';setDropTarget(section.id);}}}
+      onDrop={e=>dropSection(e,section.id)}>
       <summary>{section.type} <span className="subtle">{section.title!==section.type?section.title:''}</span></summary>
       <div className="builder-controls">
+        <span className="drag-grip" title="Drag to reorder" aria-hidden="true" draggable
+          onDragStart={e=>{e.dataTransfer.setData('text/plain',section.id);e.dataTransfer.effectAllowed='move';dragSource.current=section.id;}}
+          onDragEnd={()=>{dragSource.current=null;setDropTarget(null);}}><GripVertical size={18}/></span>
         <button type="button" className="icon-btn" aria-label={`Move ${section.title} up`} disabled={index===0} onClick={()=>pageUpdate('sections',move(page.sections,index,-1))}><ArrowUp size={17}/></button>
         <button type="button" className="icon-btn" aria-label={`Move ${section.title} down`} disabled={index===page.sections.length-1} onClick={()=>pageUpdate('sections',move(page.sections,index,1))}><ArrowDown size={17}/></button>
         <button type="button" className="icon-btn danger-text" aria-label={`Remove ${section.title}`} onClick={()=>pageUpdate('sections',page.sections.filter(item=>item.id!==section.id))}><Trash2 size={17}/></button>
@@ -77,7 +99,8 @@ function FormEditor({data,update}) {
     <div className="builder-items">{data.fields.map((field,index)=><div key={field.id} className="builder-item">
       <div className="form-grid">
         <Field label="Field label *"><input required maxLength={100} value={field.label} onChange={e=>change(index,{label:e.target.value})}/></Field>
-        <Field label="Field type"><select value={field.type} onChange={e=>change(index,{type:e.target.value,options:[]})}>{fieldTypes.map(type=><option key={type}>{type}</option>)}</select></Field>
+        <Field label="Field type"><select value={field.type} onChange={e=>change(index,{type:e.target.value,options:[]})}>{fieldTypes.map(type=><option key={type} disabled={type==='file upload' && field.type!==type && data.fields.filter(item=>item.type===type).length>=3}>{type}</option>)}</select></Field>
+        {field.type==='file upload' && <p className="help span-all">PDF, PNG, or JPEG up to 2 MB. Only your organization can download submissions.</p>}
         {choiceTypes.includes(field.type) && <div className="span-all"><Field label="Options *" hint="Separate options with a comma"><input required value={field.options.join(',')} onChange={e=>change(index,{options:e.target.value.split(',')})}/></Field></div>}
       </div>
       <div className="section-heading">

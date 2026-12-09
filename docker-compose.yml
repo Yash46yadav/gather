@@ -9,6 +9,9 @@ services:
       SMTP_PORT: 1025
       DEMO_SEED: "${DEMO_SEED:-true}"
       MEDIA_DIR: /app/data/uploads
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      PUBLIC_ORIGIN: "http://localhost:3000"
     volumes:
       - uploads:/app/data/uploads
     depends_on:

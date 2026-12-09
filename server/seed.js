@@ -12,7 +12,7 @@ export async function seed(pool) {
     const email = 'demo@gather.test';
     if ((await db.query('SELECT id FROM organizations WHERE email=$1',[email])).rowCount) return;
     const org = randomUUID();
-    await db.query('INSERT INTO organizations VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    await db.query('INSERT INTO organizations (id,name,email,phone,password_hash,logo,description) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [org,'Northstar Studio',email,'+91 98100 12345',await hashPassword('GatherDemo2026!'),'','Community events for people who build things.']);
     const sample = (title,category,description,color) => {
       const event = newEvent(randomUUID);

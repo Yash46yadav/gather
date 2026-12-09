@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import EmbeddedPostgres from 'embedded-postgres';
 import request from 'supertest';
 import { SMTPServer } from 'smtp-server';
+import { configureAdmin } from '../server/modules/auth.js';
 import { createApp } from '../server/app.js';
 import { makePool,migrate } from '../server/db.js';
 import { startMailer } from '../server/mail.js';
@@ -154,4 +155,79 @@ test('missing request header and invalid upload are rejected',async () => {
   await app.post('/api/auth/login').send({}).expect(403);
   await app.post('/api/media?purpose=signup').set(...header)
     .attach('image',Buffer.from('not an image'),'emblem.png').expect(422);
+});
+
+test('admin authentication and reports enforce moderation and organization access',async () => {
+  const email='admin@example.test';
+  const password='A-platform-admin-password';
+  await configureAdmin(pool,email,password);
+  const owner=await organizer();
+  const {body:org}=await app.get('/api/auth/me').set('Cookie',owner).expect(200);
+  const event=await createEvent(owner);
+  await status(owner,event.id,'publish').expect(204);
+  await app.get('/api/admin').set('Cookie',owner).expect(401);
+  await app.post('/api/auth/login').set(...header).send({email,password}).expect(401);
+  const login=await app.post('/api/auth/admin/login').set(...header).send({email,password}).expect(200);
+  const admin=login.headers['set-cookie'][0].split(';')[0];
+  await app.get('/api/events').set('Cookie',admin).expect(401);
+  await app.post(`/api/public/events/${event.slug}/report`).set(...header).send({reason:'This event lists an incorrect venue.'}).expect(204);
+  const {body:panel}=await app.get('/api/admin').set('Cookie',admin).expect(200);
+  assert.ok(panel.reports.some(report=>report.event_id===event.id));
+  const update=(path,body)=>app.patch('/api/admin'+path).set(...header).set('Cookie',admin).send(body);
+  await update('/events/'+event.id,{moderated:true}).expect(204);
+  await app.get('/api/public/events/'+event.slug).expect(404);
+  await status(owner,event.id,'publish').expect(204);
+  await register(event,'moderated@example.test').expect(404);
+  await update('/events/'+event.id,{moderated:false}).expect(204);
+  await update('/organizations/'+org.id,{active:false}).expect(204);
+  await app.get('/api/auth/me').set('Cookie',owner).expect(401);
+  await app.get('/api/public/events/'+event.slug).expect(404);
+  await update('/organizations/'+org.id,{active:true}).expect(204);
+  await app.get('/api/public/events/'+event.slug).expect(200);
+});
+
+test('registration attachments are validated and downloadable only by the owner',async () => {
+  const owner=await organizer();
+  const stranger=await organizer();
+  const base=newEvent(randomUUID);
+  const fileField={id:randomUUID(),label:'Sample work',type:'file upload',required:true,options:[]};
+  const event=await createEvent(owner,{fields:[...base.fields,fileField]});
+  await status(owner,event.id,'publish').expect(204);
+  await register(event,'missing@example.test').expect(422);
+  const content=Buffer.from('%PDF-1.4\nattachment fixture');
+  const form=email=>app.post(`/api/public/events/${event.slug}/register`).set(...header)
+    .field('payload',JSON.stringify({
+      email,ticketId:event.data.tickets[0].id,answers:{[base.fields[0].id]:'File Test'}
+    }));
+  await form('bad@example.test').attach(fileField.id,Buffer.from('not a PDF'),'bad.pdf').expect(422);
+  const {body:{id}}=await form('file@example.test').attach(fileField.id,content,'sample.pdf').expect(201);
+  const path=`/api/events/${event.id}/participants/${id}/files/${fileField.id}`;
+  await app.get(path).expect(401);
+  await app.get(path).set('Cookie',stranger).expect(404);
+  const attachment=await app.get(path).set('Cookie',owner).expect(200).expect('Content-Type',/application\/pdf/);
+  assert.deepEqual(attachment.body,content);
+});
+
+test('the public ticket exposes no attendee details and downloads a PDF',async () => {
+  const owner=await organizer();
+  const base=newEvent(randomUUID);
+  const event=await createEvent(owner,{page:{...base.page,template:'Spotlight'}});
+  await status(owner,event.id,'publish').expect(204);
+  const {body:{page}}=await app.get('/api/public/events/'+event.slug).expect(200);
+  assert.equal(page.template,'Spotlight');
+  const {body:{id}}=await register(event,'secret@example.test').expect(201);
+  const path=`/api/public/events/${event.slug}/tickets/${id}`;
+  const {body:ticket}=await app.get(path).expect(200);
+  assert.equal(ticket.valid,true);
+  assert.equal(ticket.email,undefined);
+  assert.equal(ticket.participant_name,undefined);
+  const pdf=await app.get(path+'/download').expect(200).expect('Content-Type',/application\/pdf/);
+  assert.equal(pdf.body.toString('ascii',0,5),'%PDF-');
+  const {body:{trend}}=await app.get('/api/events/'+event.id).set('Cookie',owner).expect(200);
+  assert.equal(trend.length,14);
+  assert.equal(trend.at(-1).count,1);
+  await status(owner,event.id,'cancel').expect(204);
+  const {body:cancelled}=await app.get(path).expect(200);
+  assert.equal(cancelled.valid,false);
+  await app.get(path+'/download').expect(409);
 });

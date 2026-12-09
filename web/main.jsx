@@ -5,7 +5,8 @@ import { api,Brand,ErrorBox,Field,ImageInput,Loading,Shell,useData } from './ui.
 import { Dashboard } from './dashboard.jsx';
 import { EventEditor } from './editor.jsx';
 import { ManageEvent } from './manage.jsx';
-import { PublicPage } from './public.jsx';
+import { AdminLogin,AdminPanel } from './admin.jsx';
+import { PublicPage,TicketPage } from './public.jsx';
 import './styles.css';
 
 function Auth({signup}) {
@@ -58,5 +59,13 @@ function Workspace({path}) {
   return <Shell org={org}>{content}</Shell>;
 }
 const path = location.pathname.replace(/\/$/,'') || '/';
+const ticket = path.match(/^\/event\/([a-z0-9-]+)\/ticket\/([a-f0-9-]+)$/i);
 const event = path.match(/^\/event\/([a-z0-9-]+)$/i);
-createRoot(document.getElementById('root')).render(event?<PublicPage slug={event[1]}/>:path==='/login'||path==='/signup'?<Auth signup={path==='/signup'}/>:<Workspace path={path}/>);
+let screen;
+if (ticket) screen=<TicketPage slug={ticket[1]} id={ticket[2]}/>;
+else if (event) screen=<PublicPage slug={event[1]}/>;
+else if (path==='/admin/login') screen=<AdminLogin/>;
+else if (path==='/admin') screen=<AdminPanel/>;
+else if (path==='/login'||path==='/signup') screen=<Auth signup={path==='/signup'}/>;
+else screen=<Workspace path={path}/>;
+createRoot(document.getElementById('root')).render(screen);
