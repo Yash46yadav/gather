@@ -17,11 +17,16 @@ function imageExtension(bytes) {
   if (bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP') return 'webp';
   throw new HttpError(422,'Upload a PNG, JPEG, GIF, or WebP image.');
 }
-export function createApp(pool,{ mediaDir, secureCookies = false, trustProxy = 0, staticDir } = {}) {
+export function createApp(pool,{ mediaDir, mediaStorage, secureCookies = false, trustProxy = 0, staticDir } = {}) {
   const app = express();
   if (trustProxy) app.set('trust proxy', trustProxy);
   app.use(helmet({ contentSecurityPolicy: { directives: { 'upgrade-insecure-requests': secureCookies ? [] : null } } }));
   if (mediaDir) app.use('/media',express.static(mediaDir,{ maxAge:'7d', immutable:true }));
+  if (mediaStorage) app.get('/media/:name',async (req,res) => {
+    const image = await mediaStorage.load(req.params.name);
+    if (!image) return res.sendStatus(404);
+    res.type(image.type).set('Cache-Control','public, max-age=604800, immutable').send(image.bytes);
+  });
   app.use('/api',express.json({limit:'512kb'}), (req,res,next) => {
     res.set('Cache-Control','no-store');
     if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.get('X-Gather-Request') !== '1') {
@@ -34,15 +39,18 @@ export function createApp(pool,{ mediaDir, secureCookies = false, trustProxy = 0
   app.use('/api/events',eventsRouter(pool));
   app.use('/api/events',participantsRouter(pool));
   app.use('/api/public/events',publicRouter(pool));
-  if (mediaDir) {
+  if (mediaDir || mediaStorage) {
     const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:3*1024*1024,files:1,fields:0}});
     const limit = rateLimit({windowMs:60*60*1000,limit:30,message:{message:'Upload limit reached. Try again later.'}});
     app.post('/api/media',limit,(req,res,next) => req.query.purpose === 'signup' ? next() : requireOrg(pool)(req,res,next),
       upload.single('image'),async (req,res) => {
         if (!req.file) throw new HttpError(422,'Choose an image.');
         const name = `${randomUUID()}.${imageExtension(req.file.buffer)}`;
-        await mkdir(mediaDir,{recursive:true});
-        await writeFile(resolve(mediaDir,name),req.file.buffer,{flag:'wx'});
+        if (mediaStorage) await mediaStorage.save(name,req.file.buffer);
+        else {
+          await mkdir(mediaDir,{recursive:true});
+          await writeFile(resolve(mediaDir,name),req.file.buffer,{flag:'wx'});
+        }
         res.status(201).json({url:'/media/'+name});
       });
   }

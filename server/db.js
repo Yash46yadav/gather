@@ -17,14 +17,18 @@ export async function transaction(pool, work) {
   }
 }
 export async function migrate(pool) {
-  const sql = await readFile(new URL('./migrations/001-initial.sql', import.meta.url), 'utf8');
+  const files = ['001-initial.sql','002-restrict-data-api.sql'];
   await transaction(pool, async client => {
     await client.query('SELECT pg_advisory_xact_lock(61012026)');
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY)');
-    const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version=1');
-    if (!applied.rowCount) {
+    const {rows} = await client.query('SELECT version FROM schema_migrations');
+    const applied = new Set(rows.map(row => row.version));
+    for (const [index,file] of files.entries()) {
+      const version = index+1;
+      if (applied.has(version)) continue;
+      const sql = await readFile(new URL('./migrations/'+file, import.meta.url),'utf8');
       await client.query(sql);
-      await client.query('INSERT INTO schema_migrations VALUES (1)');
+      await client.query('INSERT INTO schema_migrations VALUES ($1)',[version]);
     }
   });
 }
